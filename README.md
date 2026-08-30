@@ -1,4 +1,4 @@
-# 3.0 SignBase Maps
+# Code for 3.0 SignBase Maps
 
 Reproducible maps of SignBase Upper Palaeolithic sites, produced for the
 SignBase 3.0 publication. European overview (site density + all sites)
