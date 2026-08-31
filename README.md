@@ -47,6 +47,81 @@ python signbase_map.py
 
 Reads inputs from the script's own directory and writes the three PNGs.
 
+## How it works
+ 
+### 1. Loading and filtering the data (`load_data`)
+ 
+The CSV is read in full, then narrowed down in three steps:
+ 
+- Rows with no coordinates are dropped, since they can't be plotted.
+- Duplicate `site_id` values are collapsed to one row per site.
+- A working `unit` column is added, filling in `"Unknown"` wherever
+  `archaeological_unit` is blank.
+
+From that cleaned table, three subsets are cut:
+ 
+- **`europe`** — any site whose `country` is in the `EUROPEAN_COUNTRIES`
+  set. This feeds the overview panel.
+- **`swabian`** — sites whose `site_name` matches the hardcoded
+  `SWABIAN_SITES` list.
+- **`austria`** — sites in Austria *that also have* a known
+  `archaeological_unit`.
+
+### 2. Basemap and terrain (`load_world`, `add_basemap`, `add_terrain`)
+ 
+- `load_world` reads the Natural Earth country polygons from the local
+  GeoJSON file, or downloads them once if missing. Using a local file
+  keeps the map reproducible without depending on a live tile server.
+- `add_basemap` draws those polygons as land, colors the background as
+  ocean, sets the map extent, and draws the lat/lon gridlines. Gridline
+  *labels* are added manually with `set_xticks`/`set_yticks`.
+- `add_terrain` overlays a light hillshade computed from the DEM
+  (`dem.tif`). It reads only the small raster window that covers the
+  current panel's extent, converts elevation to a shaded relief image
+  with `matplotlib`'s `LightSource`, and draws it semi-transparently
+  underneath the sites and gridlines.
+- `make_ticks`, `fmt_lon`, and `fmt_lat` are small helpers that choose a
+   gridline spacing (aiming for roughly five gridlines across the
+  panel) and format the tick labels as degrees N/S/E/W.
+
+### 3. Overview panel (`draw_overview`)
+ 
+The Europe-wide panel is deliberately simple:
+ 
+- A `hexbin` density layer shows where sites cluster, shaded yellow to
+  red.
+- European sites are plotted as small, plain dark triangles on top.
+  No color-coding, no name labels, to keep the overview uncluttered.
+- Two black rectangles mark the Swabian Jura and Austria regions, each
+  with a bold text label above it.
+- A scale bar (fixed at 500 km) is added.
+
+### 4. Zoomed panels (`draw_zoomed`)
+ 
+Both the Swabian Jura and Austria panels are drawn by the same function,
+with different site subsets and extents:
+ 
+- Sites are grouped by `unit` and plotted one group at a time, so each
+  archaeological unit (Aurignacian, Gravettian, Magdalenian, Pavlovian,
+  Grubgrabien) gets its own color from `UNIT_COLORS`. Units are drawn in
+  a fixed order (`UNIT_ORDER`) –> legend and layering stay consistent 
+  between runs.
+- Every site gets a text label with its name.`adjust_text` is used to nudge
+  labels apart automatically and draw thin connector lines back to the
+  corresponding marker.
+- A scale bar is computed (rather than being fixed like
+  in the overview): picks a round number of kilometers that's roughly
+  15% of the panel's width –> looks proportionate 
+- Optional legend (`show_legend=True`) lists which color corresponds
+  to which archaeological unit.
+
+### 5. Putting it together (`main`)
+ 
+`main` loads the data and basemap once, then loops over a list of three
+panel definitions (name, drawing function, figure size, output filename).
+For each, it creates a fresh figure with a `PlateCarree` projection,
+runs the corresponding `draw_*` function, and saves it as a 300 dpi PNG.
+
 ## Acknowledgments
 SignBase database: https://www.signbase.org/
 
