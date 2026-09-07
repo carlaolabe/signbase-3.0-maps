@@ -75,7 +75,7 @@ UNIT_ORDER = ["Aurignacian", "Gravettian", "Magdalenian", "Pavlovian", "Grubgrab
 PROJ = ccrs.PlateCarree()
 
 # Data loading
-def load_data(csv_path: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def load_data(csv_path):
     """Load CSV and return europe / swabian / austria site DataFrames."""
     df = pd.read_csv(csv_path)
     sites = (
@@ -106,13 +106,9 @@ def make_ticks(start_val: float, end_val: float, span: float) -> list[float]:
     first = np.ceil(start_val / step) * step
     return list(np.round(np.arange(first, end_val + step * 0.01, step), 6))
 
-def fmt_lon(v: float, lon_span: float) -> str:
-    dec = 1 if lon_span < 5 else 0
-    return f"{abs(v):.{dec}f}\N{DEGREE SIGN}{'E' if v >= 0 else 'W'}"
-
-def fmt_lat(v: float, lat_span: float) -> str:
-    dec = 1 if lat_span < 5 else 0
-    return f"{abs(v):.{dec}f}\N{DEGREE SIGN}{'N' if v >= 0 else 'S'}"
+def fmt_deg(v, span, pos_suffix, neg_suffix):
+    dec = 1 if span < 5 else 0
+    return f"{abs(v):.{dec}f}\N{DEGREE SIGN}{pos_suffix if v >= 0 else neg_suffix}"
 
 def load_world(path: Path, url: str) -> gpd.GeoDataFrame:
     if path.exists():
@@ -146,6 +142,8 @@ def add_terrain(ax: GeoAxes, dem_path: Path, extent: tuple, alpha: float = 0.25)
     else:
         elevation = np.where(np.isnan(elevation), np.nan, elevation)
 
+    #GLO-90 tile edges sometimes come back all-nodata for a window that's mostly ocean
+    # bail out quietly rather than crash on nanmedian of an empty part (?)
     valid = np.isfinite(elevation)
     if not np.any(valid):
         return
@@ -207,19 +205,19 @@ def add_basemap(ax: GeoAxes, world: gpd.GeoDataFrame, extent: tuple,
 
     if label_bottom:
         ax.set_xticks(lon_vals, crs=PROJ)  # type: ignore[attr-defined]
-        ax.set_xticklabels([fmt_lon(v, lon_span) for v in lon_vals], fontsize=7)
+        ax.set_xticklabels([fmt_deg(v, lon_span, "E", "W") for v in lon_vals], fontsize=7)
     else:
         ax.set_xticks([], crs=PROJ)  # type: ignore[attr-defined]
 
     if label_left:
         ax.set_yticks(lat_vals, crs=PROJ)  # type: ignore[attr-defined]
-        ax.set_yticklabels([fmt_lat(v, lat_span) for v in lat_vals], fontsize=7)
+        ax.set_yticklabels([fmt_deg(v, lat_span, "N", "S") for v in lat_vals], fontsize=7)
     else:
         ax.set_yticks([], crs=PROJ)  # type: ignore[attr-defined]
 
 
 # Scale bar
-def add_scale_bar(ax: GeoAxes, extent: tuple, target_km: float | None = None):
+def add_scale_bar(ax, extent, target_km = None):
     """
     Draws a simple scale bar in the lower-right corner.
     Picks a round km value that fits roughly 15-20% of the panel width.
@@ -242,8 +240,8 @@ def add_scale_bar(ax: GeoAxes, extent: tuple, target_km: float | None = None):
 
     # Position: lower-right, with a small inset
     x_right = lon1 - (lon1 - lon0) * 0.04
-    x_left  = x_right - bar_deg
-    y_bar   = lat0 + (lat1 - lat0) * 0.05
+    x_left = x_right - bar_deg
+    y_bar = lat0 + (lat1 - lat0) * 0.05
 
     # Bar line
     ax.plot(
