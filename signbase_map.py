@@ -4,8 +4,8 @@
 Filename: signbase_map.py
 
 Description:
-Maps of SignBase archaeological sites, developed using a
-reduced subset of Swabian Jura (Germany) and Austrian Upper Palaeolithic sites.
+Maps of SignBase archaeological sites, developed using a reduced subset of
+Swabian Jura (Germany) and Austrian Upper Palaeolithic sites.
 
 European overview: density heatmap + all sites as plain markers
 Swabian Jura zoomed: sites colored by archaeological unit
@@ -34,13 +34,13 @@ import rasterio
 from matplotlib.colors import LightSource
 
 #Configuration
-BASE_DIR   = Path(__file__).resolve().parent
-CSV_PATH   = BASE_DIR / "Sb2Artifact-2026-06-19.csv"
-WORLD_PATH = BASE_DIR / "ne_110m_admin_0_countries.geojson"
-WORLD_URL  = ("https://raw.githubusercontent.com/nvkelso/natural-earth-vector/"
+base_dir   = Path(__file__).resolve().parent
+swabian_csv_path = base_dir / "Sb2Artifact-2026-06-19.csv" # Swabian Jura sites
+austria_csv_path = base_dir / "Data_AUT_for_Carla_MAP.csv" # Austrian sites
+world_path = base_dir / "ne_110m_admin_0_countries.geojson"
+world_url  = ("https://raw.githubusercontent.com/nvkelso/natural-earth-vector/"
               "master/geojson/ne_110m_admin_0_countries.geojson")
-DEM_PATH = BASE_DIR / "dem.tif"
-OUTPUT = "signbase_map.png"
+dem_path = base_dir / "dem.tif"
 
 # Site subsets
 SWABIAN_SITES = [
@@ -48,13 +48,6 @@ SWABIAN_SITES = [
     "Hohlenstein-Stadel", "Bockstein-Törle",
     "Sirgenstein Cave", "Göpfelsteinhöhle",
 ]
-
-EUROPEAN_COUNTRIES = {
-    "France", "Germany", "Czech Republic", "Poland", "Italy", "Belgium",
-    "Austria", "Romania", "Spain", "Hungary", "Switzerland", "Serbia",
-    "Croatia", "Bulgaria", "Greece", "Ukraine", "Slovakia",
-    "Bosnia and Herzegovina", "Monaco", "Crimea",
-}
 
 # Map extents  (lon_min, lon_max, lat_min, lat_max)
 EUROPE_EXTENT  = (-12, 40.9995833, 35.0004167, 58)
@@ -65,33 +58,40 @@ AUSTRIA_EXTENT = (15.0, 17.2, 48.1, 48.7)
 UNIT_COLORS = {
     "Aurignacian": "#e07b39",
     "Gravettian": "#8e44ad",
+    "Gravettian/Pavlovian": "#c0392b",
+    "Epigravettian/LGM": "#1abc9c",
     "Magdalenian": "#2471a3",
-    "Pavlovian": "#c0392b",
-    "Grubgrabien": "#1abc9c",
 }
 
-UNIT_ORDER = ["Aurignacian", "Gravettian", "Magdalenian", "Pavlovian", "Grubgrabien"]
+UNIT_ORDER = ["Aurignacian", "Gravettian", "Gravettian/Pavlovian",
+              "Epigravettian/LGM", "Magdalenian"]
 
-PROJ = ccrs.PlateCarree()
+proj = ccrs.PlateCarree()
 
 # Data loading
-def load_data(csv_path):
-    """Load CSV and return europe / swabian / austria site DataFrames."""
-    df = pd.read_csv(csv_path)
+def clean_sites(df):
+    """Drop rows without coordinates, keep one row per site, add a 'unit' column."""
     sites = (
         df.dropna(subset=["latitude", "longitude"])
           .drop_duplicates(subset=["site_id"])
           .copy()
     )
     sites["unit"] = sites["archaeological_unit"].fillna("Unknown")
+    return sites
 
-    europe = sites[sites["country"].isin(EUROPEAN_COUNTRIES)].copy()
-    swabian = sites[sites["site_name"].isin(SWABIAN_SITES)].copy()
+def load_data(swabian_csv_path, austria_csv_path):
+    """Load both CSVs and return Europe / Swabian Jura / Austria site DataFrames."""
+    # Swabian Jura: original SignBase export
+    swabian = clean_sites(pd.read_csv(swabian_csv_path))
+    swabian = swabian[swabian["site_name"].isin(SWABIAN_SITES)].copy()
+
+    #Austria: corrected file
+    austria = clean_sites(pd.read_csv(austria_csv_path, sep=";", decimal=",", skiprows=1))
     # Exclude sites with no archaeological_unit
-    austria = sites[
-        (sites["country"] == "Austria") &
-        (sites["archaeological_unit"].notna())
-    ].copy()
+    austria = austria[austria["archaeological_unit"].notna()].copy()
+
+    #Overview shows both regions together
+    europe = pd.concat([swabian, austria], ignore_index=True)
 
     print(f"European sites (overview): {len(europe)}")
     print(f"Swabian Jura sites: {len(swabian)}")
@@ -123,8 +123,7 @@ def xy(df: pd.DataFrame):
 def add_terrain(ax: GeoAxes, dem_path: Path, extent: tuple, alpha: float = 0.25):
     """Add subtle hillshade terrain from a DEM, padded to fill the full extent."""
     with rasterio.open(dem_path) as src:
-        window = rasterio.windows.from_bounds(
-            extent[0], extent[2], extent[1], extent[3],
+        window = rasterio.windows.from_bounds(extent[0], extent[2], extent[1], extent[3],
             transform=src.transform
         )
         window = window.round_lengths().round_offsets()
@@ -139,8 +138,6 @@ def add_terrain(ax: GeoAxes, dem_path: Path, extent: tuple, alpha: float = 0.25)
 
     if nodata_val is not None:
         elevation = np.where(elevation == nodata_val, np.nan, elevation)
-    else:
-        elevation = np.where(np.isnan(elevation), np.nan, elevation)
 
     #GLO-90 tile edges sometimes come back all-nodata for a window that's mostly ocean
     # bail out quietly rather than crash on nanmedian of an empty part (?)
@@ -165,7 +162,7 @@ def add_terrain(ax: GeoAxes, dem_path: Path, extent: tuple, alpha: float = 0.25)
         hillshade,
         extent=[left, right, bottom, top],
         origin="upper",
-        transform=PROJ,
+        transform=proj,
         cmap="Greys",
         alpha=alpha,
         zorder=1.5,
@@ -178,17 +175,17 @@ def add_basemap(ax: GeoAxes, world: gpd.GeoDataFrame, extent: tuple,
     ax.set_facecolor("#d6eaf8") #ocean
 
     ax.add_geometries(
-        [g for g in world.geometry if g is not None], crs=PROJ,
+        [g for g in world.geometry if g is not None], crs=proj,
         facecolor="#eae7df",
         edgecolor="#b0a898",
         linewidth=0.35,
         zorder=1,
     )
 
-    ax.set_extent(extent, crs=PROJ)
+    ax.set_extent(extent, crs=proj)
 
     ax.gridlines(
-        crs=PROJ,
+        crs=proj,
         draw_labels=False,
         linewidth=0.4,
         color="grey",
@@ -204,16 +201,16 @@ def add_basemap(ax: GeoAxes, world: gpd.GeoDataFrame, extent: tuple,
     lat_vals = make_ticks(lat0, lat1, lat_span)
 
     if label_bottom:
-        ax.set_xticks(lon_vals, crs=PROJ)  # type: ignore[attr-defined]
+        ax.set_xticks(lon_vals, crs=proj)
         ax.set_xticklabels([fmt_deg(v, lon_span, "E", "W") for v in lon_vals], fontsize=7)
     else:
-        ax.set_xticks([], crs=PROJ)  # type: ignore[attr-defined]
+        ax.set_xticks([], crs=proj)
 
     if label_left:
-        ax.set_yticks(lat_vals, crs=PROJ)  # type: ignore[attr-defined]
+        ax.set_yticks(lat_vals, crs=proj)
         ax.set_yticklabels([fmt_deg(v, lat_span, "N", "S") for v in lat_vals], fontsize=7)
     else:
-        ax.set_yticks([], crs=PROJ)  # type: ignore[attr-defined]
+        ax.set_yticks([], crs=proj)
 
 
 # Scale bar
@@ -246,7 +243,7 @@ def add_scale_bar(ax, extent, target_km = None):
     # Bar line
     ax.plot(
         [x_left, x_right], [y_bar, y_bar],
-        transform=PROJ,
+        transform=proj,
         color="black", linewidth=2.0, zorder=6,
         solid_capstyle="butt",
     )
@@ -255,7 +252,7 @@ def add_scale_bar(ax, extent, target_km = None):
     for x in [x_left, x_right]:
         ax.plot(
             [x, x], [y_bar, y_bar + tick_h],
-            transform=PROJ,
+            transform=proj,
             color="black", linewidth=1.5, zorder=6,
         )
     #Label
@@ -263,7 +260,7 @@ def add_scale_bar(ax, extent, target_km = None):
     ax.text(
         (x_left + x_right) / 2, y_bar + tick_h * 1.6,
         label,
-        transform=PROJ,
+        transform=proj,
         fontsize=7, ha="center", va="bottom",
         zorder=6,
         path_effects=[pe.withStroke(linewidth=2, foreground="white")],
@@ -277,19 +274,21 @@ def draw_overview(ax: GeoAxes, europe: pd.DataFrame, world: gpd.GeoDataFrame):
     Boxes mark the two zoomed regions.
     """
     add_basemap(ax, world, EUROPE_EXTENT)
-    add_terrain(ax, DEM_PATH, EUROPE_EXTENT, alpha=0.18)
+    add_terrain(ax, dem_path, EUROPE_EXTENT, alpha=0.18)
 
     # Density heatmap
     ax.hexbin(
         *xy(europe),
-        gridsize=30, cmap="YlOrRd", alpha=0.40,
-        mincnt=1, transform=PROJ, zorder=2,
+        gridsize=30, cmap="YlOrRd", alpha=0.65,
+        mincnt=1, vmin=0,  # vmin=0 so single-site hexagons aren't near-white
+        extent=EUROPE_EXTENT, #hexagon grid spans the whole map, not just the data
+        transform=proj, zorder=2,
     )
 
     # All sites as small plain markers on top
     ax.scatter(
         *xy(europe),
-        transform=PROJ,
+        transform=proj,
         marker="^", s=8,
         color="#333333", alpha=0.65,
         edgecolors="none",
@@ -304,14 +303,14 @@ def draw_overview(ax: GeoAxes, europe: pd.DataFrame, world: gpd.GeoDataFrame):
         lon0, lon1, lat0, lat1 = extent
         rect = mpatches.Rectangle(
             (lon0, lat0), lon1 - lon0, lat1 - lat0,
-            transform=PROJ,
+            transform=proj,
             facecolor="none", edgecolor="#111111",
             linewidth=1.3, zorder=4,
         )
         ax.add_patch(rect)
         ax.text(
             lon0 + (lon1 - lon0) / 2, lat1 + 0.5,
-            label, transform=PROJ,
+            label, transform=proj,
             fontsize=8, ha="center", va="bottom",
             fontweight="bold", zorder=5,
             path_effects=[pe.withStroke(linewidth=2, foreground="white")],
@@ -324,13 +323,14 @@ def draw_overview(ax: GeoAxes, europe: pd.DataFrame, world: gpd.GeoDataFrame):
 # Zoomed panels
 def draw_zoomed(ax: GeoAxes, sites: pd.DataFrame, extent: tuple,
                 title: str, world: gpd.GeoDataFrame,
-                label_left: bool = True, show_legend: bool = False):
+                label_left: bool = True, show_legend: bool = False,
+                legend_anchor: tuple = (0.0, 1.0)):
     """
     Zoomed panel: triangle markers colored by archaeological unit.
     No density layer. Site labels placed with adjustText to prevent overlap.
     """
     add_basemap(ax, world, extent, label_left=label_left)
-    add_terrain(ax, DEM_PATH, extent, alpha=0.28)
+    add_terrain(ax, dem_path, extent, alpha=0.28)
 
     units_present = [u for u in UNIT_ORDER if u in sites["unit"].values]
     units_present += [
@@ -342,7 +342,7 @@ def draw_zoomed(ax: GeoAxes, sites: pd.DataFrame, extent: tuple,
         sub = sites[sites["unit"] == unit]
         ax.scatter(
             *xy(sub),
-            transform=PROJ,
+            transform=proj,
             marker="^", s=65,
             color=UNIT_COLORS.get(unit, "#aaaaaa"),
             edgecolors="#222222", linewidths=0.4,
@@ -356,7 +356,7 @@ def draw_zoomed(ax: GeoAxes, sites: pd.DataFrame, extent: tuple,
     texts = [
         ax.text(
             lons[i], lats[i], names[i],
-            transform=PROJ,
+            transform=proj,
             fontsize=6.5, color="#111111",
             zorder=5,
         )
@@ -385,16 +385,16 @@ def draw_zoomed(ax: GeoAxes, sites: pd.DataFrame, extent: tuple,
             handles=handles,
             title="Archaeological unit",
             fontsize=6.5, title_fontsize=7,
-            loc="upper left", framealpha=0.9,
+            loc="upper left", bbox_to_anchor=legend_anchor, framealpha=0.9,
         )
 
 def main():
     print("Loading data...")
-    europe, swabian, austria = load_data(CSV_PATH)
-    world = load_world(WORLD_PATH, WORLD_URL)
-    if not DEM_PATH.exists():
+    europe, swabian, austria = load_data(swabian_csv_path, austria_csv_path)
+    world = load_world(world_path, world_url)
+    if not dem_path.exists():
         raise FileNotFoundError(
-            f"DEM not found: {DEM_PATH}\n"
+            f"DEM not found: {dem_path}\n"
             "Download a DEM GeoTIFF and save it as dem.tif."
         )
 
@@ -405,13 +405,14 @@ def main():
             "Swabian Jura (Germany)", world, label_left=True, show_legend=True),
          (8.0, 7.0), "signbase_map_swabian.png"),
         ("Austria", lambda a: draw_zoomed(a, austria, AUSTRIA_EXTENT,
-            "Austria", world, label_left=True, show_legend=True),
+            "Austria", world, label_left=True, show_legend=True,
+            legend_anchor=(0.53, 0.98)),
          (8.0, 7.0), "signbase_map_austria.png"),
     ]
 
     for name, draw_fn, figsize, outfile in panels:
         print(f"Drawing {name} panel...")
-        fig, ax = plt.subplots(figsize=figsize, subplot_kw={"projection": PROJ})
+        fig, ax = plt.subplots(figsize=figsize, subplot_kw={"projection": proj})
         draw_fn(ax)
         fig.savefig(outfile, dpi=300, bbox_inches="tight", facecolor="white")
         plt.close(fig)

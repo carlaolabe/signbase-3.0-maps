@@ -17,7 +17,9 @@ archaeological unit.
 
 Place the following alongside `signbase_map.py`:
 
-- **`Sb2Artifact-2026-06-19.csv`** — SignBase site export. 
+- **`Sb2Artifact-2026-06-19.csv`** — original SignBase site export
+  (comma-separated). Used only for the Swabian Jura sites.
+- **`Data_AUT_for_Carla_MAP.csv`** — updated Austrian site data
 - **`dem.tif`** — Copernicus GLO-90 DEM, Europe mosaic.
   [Zenodo, doi:10.5281/zenodo.17448950](https://doi.org/10.5281/zenodo.17448950)
   (CC BY 4.0).
@@ -49,23 +51,24 @@ Reads inputs from the script's own directory and writes the three PNGs.
 
 ## How it works
  
-### 1. Loading and filtering the data (`load_data`)
- 
-The CSV is read in full, then narrowed down in three steps:
- 
+### 1. Loading and filtering the data (`load_data`, `clean_sites`)
+
+Each CSV is read with the settings for its format and then cleaned by
+`clean_sites`:
+
 - Rows with no coordinates are dropped, since they can't be plotted.
 - Duplicate `site_id` values are collapsed to one row per site.
 - A working `unit` column is added, filling in `"Unknown"` wherever
   `archaeological_unit` is blank.
 
-From that cleaned table, three subsets are cut:
- 
-- **`europe`** — any site whose `country` is in the `EUROPEAN_COUNTRIES`
-  set. This feeds the overview panel.
-- **`swabian`** — sites whose `site_name` matches the hardcoded
-  `SWABIAN_SITES` list.
-- **`austria`** — sites in Austria *that also have* a known
-  `archaeological_unit`.
+Three subsets come out of this:
+
+- **`swabian`** — sites from `Sb2Artifact-2026-06-19.csv` whose
+  `site_name` matches the hardcoded `SWABIAN_SITES` list.
+- **`austria`** — sites from `Data_AUT_for_Carla_MAP.csv` *that also
+  have* a known `archaeological_unit`.
+- **`europe`** — the Swabian Jura and Austrian sites together. This feeds
+  the overview panel.
 
 ### 2. Basemap and terrain (`load_world`, `add_basemap`, `add_terrain`)
  
@@ -80,7 +83,7 @@ From that cleaned table, three subsets are cut:
   current panel's extent, converts elevation to a shaded relief image
   with `matplotlib`'s `LightSource`, and draws it semi-transparently
   underneath the sites and gridlines.
-- `make_ticks`, `fmt_lon`, and `fmt_lat` are small helpers that choose a
+- `make_ticks` and `fmt_deg` are small helpers that choose a
    gridline spacing (aiming for roughly five gridlines across the
   panel) and format the tick labels as degrees N/S/E/W.
 
@@ -89,8 +92,11 @@ From that cleaned table, three subsets are cut:
 The Europe-wide panel is deliberately simple:
  
 - A `hexbin` density layer shows where sites cluster, shaded yellow to
-  red.
-- European sites are plotted as small, plain dark triangles on top.
+  red. The hexagon grid spans the whole map (`extent=EUROPE_EXTENT`) and
+  the color scale starts at 0 (`vmin=0`), so the hexagons stay visible
+  even with only a few sites.
+- The Swabian Jura and Austrian sites are plotted as small, plain dark
+  triangles on top.
   No color-coding, no name labels, to keep the overview uncluttered.
 - Two black rectangles mark the Swabian Jura and Austria regions, each
   with a bold text label above it.
@@ -102,8 +108,8 @@ Both the Swabian Jura and Austria panels are drawn by the same function,
 with different site subsets and extents:
  
 - Sites are grouped by `unit` and plotted one group at a time, so each
-  archaeological unit (Aurignacian, Gravettian, Magdalenian, Pavlovian,
-  Grubgrabien) gets its own color from `UNIT_COLORS`. Units are drawn in
+  archaeological unit (Aurignacian, Gravettian, Gravettian/Pavlovian, Epigravettian/LGM,
+  Magdalenian) gets its own color from `UNIT_COLORS`. Units are drawn in
   a fixed order (`UNIT_ORDER`) –> legend and layering stay consistent 
   between runs.
 - Every site gets a text label with its name.`adjust_text` is used to nudge
@@ -113,11 +119,13 @@ with different site subsets and extents:
   in the overview): picks a round number of kilometers that's roughly
   15% of the panel's width –> looks proportionate 
 - Optional legend (`show_legend=True`) lists which color corresponds
-  to which archaeological unit.
+  to which archaeological unit. Its position can be set with
+  `legend_anchor` (the Austria panel uses this to keep it clear of the
+  site labels).
 
 ### 5. Putting it together (`main`)
  
-`main` loads the data and basemap once, then loops over a list of three
+`main` loads both CSVs and the basemap once, then loops over a list of three
 panel definitions (name, drawing function, figure size, output filename).
 For each, it creates a fresh figure with a `PlateCarree` projection,
 runs the corresponding `draw_*` function, and saves it as a 300 dpi PNG.
