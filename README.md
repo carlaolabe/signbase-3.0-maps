@@ -12,14 +12,19 @@ archaeological unit.
 | European overview (heatmap + markers) | `signbase_map_europe.png`  |
 | Swabian Jura, colored by unit         | `signbase_map_swabian.png` |
 | Austria, colored by unit              | `signbase_map_austria.png` |
+| All three combined (for the paper)    | `signbase_map_combined.pdf` / `.png` |
 
 ## Data
 
 Place the following alongside `signbase_map.py`:
 
 - **`Sb2Artifact-2026-06-19.csv`** — original SignBase site export
-  (comma-separated). Used only for the Swabian Jura sites.
-- **`Data_AUT_for_Carla_MAP.csv`** — updated Austrian site data
+  (comma-separated). Used for the Swabian Jura sites, plus the Austrian
+  sites listed in `AUSTRIA_EXTRA_SITES` (currently the Stratzing-Galgenberg
+  figurine), which are missing from the last Austrian file.
+- **`Data_AUT_for_Carla_MAP.csv`** — corrected Austrian site data
+  (semicolon-separated, decimal commas, with a "Table 1" line on top).
+  Used for the Austrian sites except for Stratzing.
 - **`dem.tif`** — Copernicus GLO-90 DEM, Europe mosaic.
   [Zenodo, doi:10.5281/zenodo.17448950](https://doi.org/10.5281/zenodo.17448950)
   (CC BY 4.0).
@@ -47,7 +52,9 @@ conda activate signbase-map
 python signbase_map.py
 ```
 
-Reads inputs from the script's own directory and writes the three PNGs.
+Reads inputs from the script's own directory and writes the three PNGs,
+plus a combined figure (Europe and Swabian Jura on top, Austria full
+width below) as PDF and PNG.
 
 ## How it works
  
@@ -65,8 +72,9 @@ Three subsets come out of this:
 
 - **`swabian`** — sites from `Sb2Artifact-2026-06-19.csv` whose
   `site_name` matches the hardcoded `SWABIAN_SITES` list.
-- **`austria`** — sites from `Data_AUT_for_Carla_MAP.csv` *that also
-  have* a known `archaeological_unit`.
+- **`austria`** — sites from `Data_AUT_for_Carla_MAP.csv`, plus the
+  sites in `AUSTRIA_EXTRA_SITES` taken from `Sb2Artifact-2026-06-19.csv`,
+  *that also have* a known `archaeological_unit`.
 - **`europe`** — the Swabian Jura and Austrian sites together. This feeds
   the overview panel.
 
@@ -100,7 +108,8 @@ The Europe-wide panel is deliberately simple:
   No color-coding, no name labels, to keep the overview uncluttered.
 - Two black rectangles mark the Swabian Jura and Austria regions, each
   with a bold text label above it.
-- A scale bar (fixed at 500 km) is added.
+- The map is zoomed to central Europe (`EUROPE_EXTENT`) so both regions
+  are easy to see, and a scale bar (fixed at 200 km) is added.
 
 ### 4. Zoomed panels (`draw_zoomed`)
  

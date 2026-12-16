@@ -31,11 +31,13 @@ import cartopy.crs as ccrs
 from cartopy.mpl.geoaxes import GeoAxes
 from pathlib import Path
 import rasterio
+import rasterio.windows
+from typing import cast
 from matplotlib.colors import LightSource
 
 #Configuration
 base_dir   = Path(__file__).resolve().parent
-swabian_csv_path = base_dir / "Sb2Artifact-2026-06-19.csv" # Swabian Jura sites
+swabian_csv_path = base_dir / "Sb2Artifact-2026-06-19.csv" # Swabian Jura sites (+ AUSTRIA_EXTRA_SITES)
 austria_csv_path = base_dir / "Data_AUT_for_Carla_MAP.csv" # Austrian sites
 world_path = base_dir / "ne_110m_admin_0_countries.geojson"
 world_url  = ("https://raw.githubusercontent.com/nvkelso/natural-earth-vector/"
@@ -49,8 +51,11 @@ SWABIAN_SITES = [
     "Sirgenstein Cave", "Göpfelsteinhöhle",
 ]
 
+# Austrian sites missing from the corrected Austria file, taken from the original export
+AUSTRIA_EXTRA_SITES = ["Stratzing-Galgenberg"]
+
 # Map extents  (lon_min, lon_max, lat_min, lat_max)
-EUROPE_EXTENT  = (-12, 40.9995833, 35.0004167, 58)
+EUROPE_EXTENT  = (0, 25, 43, 53)  # central Europe, zoomed on the two regions
 SWABIAN_EXTENT = (8.9,  10.5, 47.9, 48.9)
 AUSTRIA_EXTENT = (15.0, 17.2, 48.1, 48.7)
 
@@ -82,11 +87,15 @@ def clean_sites(df):
 def load_data(swabian_csv_path, austria_csv_path):
     """Load both CSVs and return Europe / Swabian Jura / Austria site DataFrames."""
     # Swabian Jura: original SignBase export
-    swabian = clean_sites(pd.read_csv(swabian_csv_path))
-    swabian = swabian[swabian["site_name"].isin(SWABIAN_SITES)].copy()
+    original = clean_sites(pd.read_csv(swabian_csv_path))
+    swabian = original[original["site_name"].isin(SWABIAN_SITES)].copy()
 
     #Austria: corrected file
     austria = clean_sites(pd.read_csv(austria_csv_path, sep=";", decimal=",", skiprows=1))
+    # Add Austrian sites that are only in the original export (e.g. Stratzing figurine)
+    extra = original[(original["country"] == "Austria") &
+                     (original["site_name"].isin(AUSTRIA_EXTRA_SITES))]
+    austria = pd.concat([austria, extra], ignore_index=True)
     # Exclude sites with no archaeological_unit
     austria = austria[austria["archaeological_unit"].notna()].copy()
 
@@ -311,12 +320,12 @@ def draw_overview(ax: GeoAxes, europe: pd.DataFrame, world: gpd.GeoDataFrame):
         ax.text(
             lon0 + (lon1 - lon0) / 2, lat1 + 0.5,
             label, transform=proj,
-            fontsize=8, ha="center", va="bottom",
+            fontsize=9, ha="center", va="bottom",
             fontweight="bold", zorder=5,
             path_effects=[pe.withStroke(linewidth=2, foreground="white")],
         )
 
-    add_scale_bar(ax, EUROPE_EXTENT, target_km=500)
+    add_scale_bar(ax, EUROPE_EXTENT, target_km=200)
     ax.set_title("European overview", fontsize=10, pad=6)
 
 
@@ -357,7 +366,7 @@ def draw_zoomed(ax: GeoAxes, sites: pd.DataFrame, extent: tuple,
         ax.text(
             lons[i], lats[i], names[i],
             transform=proj,
-            fontsize=6.5, color="#111111",
+            fontsize=8, color="#111111",
             zorder=5,
         )
         for i in range(len(names))
@@ -406,7 +415,7 @@ def main():
          (8.0, 7.0), "signbase_map_swabian.png"),
         ("Austria", lambda a: draw_zoomed(a, austria, AUSTRIA_EXTENT,
             "Austria", world, label_left=True, show_legend=True,
-            legend_anchor=(0.53, 0.98)),
+            legend_anchor=(0.62, 0.98)),
          (8.0, 7.0), "signbase_map_austria.png"),
     ]
 
@@ -417,6 +426,23 @@ def main():
         fig.savefig(outfile, dpi=300, bbox_inches="tight", facecolor="white")
         plt.close(fig)
         print(f"Saved: {outfile}")
+
+    # Combined figure for the paper: Europe + Swabian Jura on top, Austria full width below
+    # (same drawing functions as above; ratios give the top maps equal height)
+    print("Drawing combined figure...")
+    fig = plt.figure(figsize=(14, 8.2))
+    gs = fig.add_gridspec(2, 2, width_ratios=[1.56, 1], height_ratios=[0.625, 0.70],
+                          hspace=0.18, wspace=0.12)
+    draw_overview(cast(GeoAxes, fig.add_subplot(gs[0, 0], projection=proj)), europe, world)
+    draw_zoomed(cast(GeoAxes, fig.add_subplot(gs[0, 1], projection=proj)), swabian, SWABIAN_EXTENT,
+                "Swabian Jura (Germany)", world, label_left=True, show_legend=True)
+    draw_zoomed(cast(GeoAxes, fig.add_subplot(gs[1, :], projection=proj)), austria, AUSTRIA_EXTENT,
+                "Austria", world, label_left=True, show_legend=True,
+                legend_anchor=(0.62, 0.98))
+    for ext in ("pdf", "png"):
+        fig.savefig(f"signbase_map_combined.{ext}", dpi=300, bbox_inches="tight", facecolor="white")
+        print(f"Saved: signbase_map_combined.{ext}")
+    plt.close(fig)
 
 if __name__ == "__main__":
     main()
